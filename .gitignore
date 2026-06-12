@@ -1,0 +1,43 @@
+# Env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Docker volumes (mounted locally)
+volumes/
+data/uploads/
+
+# Build artefacts
+*.tar
+*.tar.gz
+
+# Test
+coverage/
+.coverage
+htmlcov/

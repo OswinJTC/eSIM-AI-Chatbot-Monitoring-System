@@ -1,0 +1,209 @@
+name: esim-ai-platform
+
+services:
+  # ---------- Infrastructure ----------
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-esim}
+      POSTGRES_USER: ${POSTGRES_USER:-esim}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-esim_dev_pw}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./backend/infrastructure/postgres/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-esim}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9002:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  kafka:
+    # Apache official KRaft image. Bitnami removed free-tier tags in 2025-08,
+    # so we use upstream which is stable long-term. Note env var naming differs
+    # from bitnami: KAFKA_* (no KAFKA_CFG_* prefix).
+    image: apache/kafka:3.8.0
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka: { condition: service_started }
+    command:
+      - /bin/sh
+      - -c
+      - |
+        until /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1; do
+          sleep 2
+        done
+        /opt/kafka/bin/kafka-topics.sh \
+          --bootstrap-server kafka:9092 \
+          --create \
+          --if-not-exists \
+          --topic chat_trace \
+          --partitions 3 \
+          --replication-factor 1 \
+          --config retention.ms=604800000
+        current_partitions=$$(/opt/kafka/bin/kafka-topics.sh \
+          --bootstrap-server kafka:9092 \
+          --describe \
+          --topic chat_trace \
+          | awk -F'PartitionCount: ' '{print $2}' \
+          | awk '{print $1}')
+        if [ "$$current_partitions" -lt 3 ]; then
+          /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server kafka:9092 \
+            --alter \
+            --topic chat_trace \
+            --partitions 3
+        fi
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-ai_observability}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./backend/infrastructure/clickhouse/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+
+  # ---------- Application services ----------
+  api-gateway:
+    build: ./backend/microservices/api-gateway
+    env_file: .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      ai-orchestrator: { condition: service_started }
+      domain-service: { condition: service_started }
+    volumes:
+      - ./backend/microservices/api-gateway/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  domain-service:
+    build: ./backend/microservices/domain-service
+    env_file: .env
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio:    { condition: service_healthy }
+      ai-orchestrator: { condition: service_started }
+    volumes:
+      - ./backend/microservices/domain-service/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8003", "--reload"]
+
+  ai-orchestrator:
+    build: ./backend/microservices/ai-orchestrator
+    env_file: .env
+    ports:
+      - "8001:8001"
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      tool-service: { condition: service_started }
+    volumes:
+      - ./backend/microservices/ai-orchestrator/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+
+  tool-service:
+    build: ./backend/microservices/tool-service
+    env_file: .env
+    ports:
+      - "8002:8002"
+      - "50051:50051"
+    depends_on:
+      postgres: { condition: service_healthy }
+    volumes:
+      - ./backend/microservices/tool-service/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002", "--reload"]
+
+  stream-processor:
+    # Reads chat_trace from Kafka, computes 1-min event-time windowed aggregates,
+    # writes to ClickHouse. (PyFlink version was attempted but reverted — pemja +
+    # apache-flink source build does not work on arm64 / Apple Silicon yet.)
+    build: ./backend/microservices/stream-processor
+    env_file: .env
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      clickhouse: { condition: service_started }
+    volumes:
+      - ./backend/microservices/stream-processor/app:/app/app
+    command: ["python", "-m", "app.main"]
+    # Kafka takes ~10-15s to finish booting after `service_started` fires; if
+    # we lose the race, just retry until it accepts connections.
+    restart: on-failure
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
+    environment:
+      VITE_API_BASE_URL: ""
+
+volumes:
+  postgres_data:
+  kafka_data:
+  clickhouse_data:
+  minio_data:
+  frontend_node_modules:

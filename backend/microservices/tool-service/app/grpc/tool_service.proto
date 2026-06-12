@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package tools.v1;
+
+service ToolService {
+  rpc ListTools (ListToolsRequest) returns (ListToolsResponse);
+  rpc ExecuteTool (ExecuteToolRequest) returns (ExecuteToolResponse);
+}
+
+message ListToolsRequest {}
+
+message ListToolsResponse {
+  repeated string tools_json = 1;
+}
+
+message ExecuteToolRequest {
+  string name = 1;
+  string params_json = 2;
+  string caller_role = 3;
+}
+
+message ExecuteToolResponse {
+  string result_json = 1;
+}
