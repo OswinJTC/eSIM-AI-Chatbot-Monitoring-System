@@ -46,6 +46,11 @@ def delete_document(key: str) -> None:
     s3_client().delete_object(Bucket=settings.object_storage_bucket, Key=key)
 
 
+def get_document_body(key: str) -> tuple[bytes, str]:
+    obj = s3_client().get_object(Bucket=settings.object_storage_bucket, Key=key)
+    return obj["Body"].read(), obj.get("ContentType") or "application/octet-stream"
+
+
 def put_avatar(key: str, body: bytes, content_type: str) -> None:
     ensure_bucket()
     s3_client().put_object(
@@ -59,3 +64,7 @@ def put_avatar(key: str, body: bytes, content_type: str) -> None:
 
 def get_avatar(key: str):
     return s3_client().get_object(Bucket=settings.object_storage_bucket, Key=key)
+
+
+def delete_avatar(key: str) -> None:
+    s3_client().delete_object(Bucket=settings.object_storage_bucket, Key=key)

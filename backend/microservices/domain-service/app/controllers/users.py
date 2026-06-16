@@ -39,7 +39,7 @@ async def update_password(
     return await _service(session).update_password(user_id, body)
 
 
-@router.post("/{user_id}/avatar", response_model=UserProfile)
+@router.post("/{user_id}/avatar", response_model=UserProfile, status_code=status.HTTP_202_ACCEPTED)
 async def upload_avatar(
     user_id: str,
     file: UploadFile,
@@ -62,4 +62,3 @@ async def avatar(user_id: str, session: AsyncSession = Depends(get_session)) -> 
         media_type=obj.get("ContentType") or "application/octet-stream",
         headers={"Cache-Control": "no-cache"},
     )
-

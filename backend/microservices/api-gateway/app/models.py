@@ -49,6 +49,8 @@ class UserProfile(BaseModel):
     name: str
     role: str
     avatar_url: Optional[str] = None
+    avatar_upload_status: str = "ready"
+    avatar_error_message: Optional[str] = None
     created_at: datetime
 
 

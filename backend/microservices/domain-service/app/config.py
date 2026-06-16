@@ -18,5 +18,9 @@ class Settings(BaseSettings):
     object_storage_bucket: str = "kb-documents"
     object_storage_region: str = "us-east-1"
 
+    # Background jobs
+    celery_broker_url: str = "redis://redis:6379/1"
+    celery_result_backend: str = "redis://redis:6379/2"
+
 
 settings = Settings()

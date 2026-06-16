@@ -67,6 +67,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
     volumes:
       - kafka_data:/var/lib/kafka/data
@@ -139,15 +140,32 @@ services:
   domain-service:
     build: ./backend/microservices/domain-service
     env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Taipei}
     ports:
       - "8003:8003"
     depends_on:
       postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
       minio:    { condition: service_healthy }
       ai-orchestrator: { condition: service_started }
     volumes:
       - ./backend/microservices/domain-service/app:/app/app
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8003", "--reload"]
+
+  domain-worker:
+    build: ./backend/microservices/domain-service
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Taipei}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+      minio:    { condition: service_healthy }
+      ai-orchestrator: { condition: service_started }
+    volumes:
+      - ./backend/microservices/domain-service/app:/app/app
+    command: ["celery", "-A", "app.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
 
   ai-orchestrator:
     build: ./backend/microservices/ai-orchestrator

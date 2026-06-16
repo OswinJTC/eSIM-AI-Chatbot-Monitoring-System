@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from ..auth import current_user
@@ -15,7 +15,7 @@ async def me(user: dict = Depends(current_user)) -> UserProfile:
     return UserProfile.model_validate(await domain.get(f"/users/{user['sub']}/profile"))
 
 
-@router.post("/me/avatar", response_model=UserProfile)
+@router.post("/me/avatar", response_model=UserProfile, status_code=status.HTTP_202_ACCEPTED)
 async def upload_avatar(
     file: UploadFile,
     user: dict = Depends(current_user),
@@ -51,4 +51,3 @@ async def avatar(user_id: str) -> StreamingResponse:
         media_type=response.headers.get("content-type") or "application/octet-stream",
         headers={"Cache-Control": response.headers.get("cache-control", "no-cache")},
     )
-

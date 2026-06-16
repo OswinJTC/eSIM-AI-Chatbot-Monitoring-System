@@ -1,16 +1,21 @@
+import logging
 import uuid
 from pathlib import PurePath
 
 from fastapi import HTTPException, status
 
+from ...celery_app import celery_app
 from ...clients.ai_orchestrator import AiOrchestratorClient
 from ...config import Settings, settings
 from ...storage import delete_document as delete_stored_document
+from ...storage import get_document_body
 from ...storage import put_document
 from .repository import DocumentRepository
 
+logger = logging.getLogger(__name__)
 
-class DocumentService:
+
+class KbDocumentService:
     def __init__(
         self,
         *,
@@ -51,12 +56,80 @@ class DocumentService:
 
         try:
             put_document(storage_key, content, safe_content_type)
-            await self._repo.mark_processing(document_id)
-
-            ingest_result = await self._orchestrator.ingest_document(
+            celery_app.send_task("domain.process_kb_document", args=[document_id])
+            logger.info(
+                "kb document upload queued document_id=%s filename=%s storage_key=%s content_type=%s bytes=%s uploaded_by=%s",
+                document_id,
                 safe_filename,
-                content,
+                storage_key,
                 safe_content_type,
+                len(content),
+                uploaded_by,
+            )
+            return {
+                "status": "queued",
+                "id": document_id,
+                "doc_id": document_id,
+                "chunks": 0,
+                "title": safe_filename,
+                "storage_bucket": self._settings.object_storage_bucket,
+                "storage_key": storage_key,
+            }
+        except Exception as e:
+            self._delete_stored_document_best_effort(storage_key)
+            await self._repo.mark_failed(document_id=document_id, error=str(e))
+            logger.exception(
+                "kb document enqueue failed document_id=%s filename=%s storage_key=%s",
+                document_id,
+                safe_filename,
+                storage_key,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"document enqueue failed: {e}",
+            ) from e
+
+    async def process_ingest(self, document_id: str) -> None:
+        logger.info("kb ingest job started document_id=%s", document_id)
+        row = await self._repo.find_for_processing(document_id)
+        if row is None:
+            raise RuntimeError(f"document not found: {document_id}")
+
+        m = row._mapping
+        if m["status"] == "ready":
+            logger.info("kb ingest skipped document already ready document_id=%s", document_id)
+            return
+        if m["status"] == "deleted":
+            logger.info("kb ingest skipped document deleted document_id=%s", document_id)
+            return
+
+        await self._repo.mark_processing(document_id)
+        logger.info(
+            "kb document marked processing document_id=%s filename=%s storage_key=%s",
+            document_id,
+            m["filename"],
+            m["storage_key"],
+        )
+        try:
+            content, stored_content_type = get_document_body(m["storage_key"])
+            content_type = m["content_type"] or stored_content_type
+            logger.info(
+                "kb source object loaded document_id=%s filename=%s storage_key=%s content_type=%s bytes=%s",
+                document_id,
+                m["filename"],
+                m["storage_key"],
+                content_type,
+                len(content),
+            )
+            logger.info(
+                "kb ingest request started document_id=%s filename=%s",
+                document_id,
+                m["filename"],
+            )
+            ingest_result = await self._orchestrator.ingest_document(
+                m["filename"],
+                content,
+                content_type,
             )
             if ingest_result.get("status") != "ok":
                 raise RuntimeError(
@@ -64,34 +137,33 @@ class DocumentService:
                     or f"ingest status={ingest_result.get('status')}"
                 )
 
+            logger.info(
+                "kb ingest completed document_id=%s qdrant_doc_id=%s chunks=%s title=%s",
+                document_id,
+                ingest_result["doc_id"],
+                ingest_result.get("chunks", 0),
+                ingest_result.get("title") or m["filename"],
+            )
             await self._delete_duplicate_metadata(
                 document_id=document_id,
                 qdrant_doc_id=ingest_result["doc_id"],
             )
-            title = ingest_result.get("title") or safe_filename
-            chunk_count = ingest_result.get("chunks", 0)
             await self._repo.mark_ready(
                 document_id=document_id,
                 qdrant_doc_id=ingest_result["doc_id"],
-                chunk_count=chunk_count,
-                title=title,
+                chunk_count=ingest_result.get("chunks", 0),
+                title=ingest_result.get("title") or m["filename"],
             )
-            return {
-                "status": "ok",
-                "id": document_id,
-                "doc_id": ingest_result["doc_id"],
-                "chunks": chunk_count,
-                "title": title,
-                "storage_bucket": self._settings.object_storage_bucket,
-                "storage_key": storage_key,
-            }
+            logger.info(
+                "kb document marked ready document_id=%s qdrant_doc_id=%s chunks=%s",
+                document_id,
+                ingest_result["doc_id"],
+                ingest_result.get("chunks", 0),
+            )
         except Exception as e:
-            self._delete_stored_document_best_effort(storage_key)
             await self._repo.mark_failed(document_id=document_id, error=str(e))
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"document ingest failed: {e}",
-            ) from e
+            logger.exception("kb ingest job failed document_id=%s", document_id)
+            raise
 
     async def list_documents(self) -> dict:
         return {"documents": await self._repo.list_active()}

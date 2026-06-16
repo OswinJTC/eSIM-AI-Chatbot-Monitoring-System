@@ -71,6 +71,24 @@ class DocumentRepository:
         )
         await self._session.commit()
 
+    async def find_for_processing(self, document_id: str):
+        return (
+            await self._session.execute(
+                text(
+                    """
+                    SELECT id, filename, title, content_type, storage_bucket, storage_key,
+                           qdrant_doc_id, source_type, status, chunk_count, error_message,
+                           uploaded_by, uploaded_at, updated_at
+                    FROM documents
+                    WHERE status <> 'deleted'
+                      AND id::text = :id
+                    LIMIT 1
+                    """
+                ),
+                {"id": document_id},
+            )
+        ).first()
+
     async def find_active_duplicates(self, *, document_id: str, qdrant_doc_id: str) -> list:
         return (
             await self._session.execute(

@@ -26,17 +26,83 @@ class UserRepository:
         return (
             await self._session.execute(
                 text(
-                    "SELECT id, email, name, role, avatar_storage_key, created_at "
+                    "SELECT id, email, name, role, avatar_storage_key, "
+                    "COALESCE(avatar_upload_status, 'ready') AS avatar_upload_status, "
+                    "avatar_error_message, created_at "
                     "FROM users WHERE id = :id"
                 ),
                 {"id": user_id},
             )
         ).first()
 
-    async def update_avatar_key(self, user_id: str, storage_key: str) -> None:
+    async def queue_avatar_upload(self, user_id: str, pending_storage_key: str) -> None:
         await self._session.execute(
-            text("UPDATE users SET avatar_storage_key = :key WHERE id = :id"),
-            {"id": user_id, "key": storage_key},
+            text(
+                """
+                UPDATE users
+                SET avatar_pending_storage_key = :key,
+                    avatar_upload_status = 'queued',
+                    avatar_error_message = NULL
+                WHERE id = :id
+                """
+            ),
+            {"id": user_id, "key": pending_storage_key},
+        )
+        await self._session.commit()
+
+    async def mark_avatar_processing(self, user_id: str, pending_storage_key: str) -> bool:
+        result = await self._session.execute(
+            text(
+                """
+                UPDATE users
+                SET avatar_upload_status = 'processing',
+                    avatar_error_message = NULL
+                WHERE id = :id
+                  AND avatar_pending_storage_key = :key
+                """
+            ),
+            {"id": user_id, "key": pending_storage_key},
+        )
+        await self._session.commit()
+        return bool(result.rowcount)
+
+    async def mark_avatar_ready(
+        self,
+        *,
+        user_id: str,
+        pending_storage_key: str,
+        final_storage_key: str,
+    ) -> bool:
+        result = await self._session.execute(
+            text(
+                """
+                UPDATE users
+                SET avatar_storage_key = :final_key,
+                    avatar_pending_storage_key = NULL,
+                    avatar_upload_status = 'ready',
+                    avatar_error_message = NULL
+                WHERE id = :id
+                  AND avatar_pending_storage_key = :pending_key
+                """
+            ),
+            {"id": user_id, "pending_key": pending_storage_key, "final_key": final_storage_key},
+        )
+        await self._session.commit()
+        return bool(result.rowcount)
+
+    async def mark_avatar_failed(self, *, user_id: str, pending_storage_key: str, error: str) -> None:
+        await self._session.execute(
+            text(
+                """
+                UPDATE users
+                SET avatar_pending_storage_key = NULL,
+                    avatar_upload_status = 'failed',
+                    avatar_error_message = :error
+                WHERE id = :id
+                  AND avatar_pending_storage_key = :key
+                """
+            ),
+            {"id": user_id, "key": pending_storage_key, "error": error[:1000]},
         )
         await self._session.commit()
 

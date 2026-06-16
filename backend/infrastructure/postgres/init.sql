@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin')),
     avatar_storage_key TEXT,
+    avatar_pending_storage_key TEXT,
+    avatar_upload_status TEXT NOT NULL DEFAULT 'ready',
+    avatar_error_message TEXT,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

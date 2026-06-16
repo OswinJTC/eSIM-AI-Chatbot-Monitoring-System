@@ -1,18 +1,18 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..domain.documents.repository import DocumentRepository
-from ..domain.documents.service import DocumentService
+from ..domain.documents.service import KbDocumentService
 
 router = APIRouter(prefix="/documents", tags=["internal-documents"])
 
 
-def _service(session: AsyncSession) -> DocumentService:
-    return DocumentService(repo=DocumentRepository(session))
+def _service(session: AsyncSession) -> KbDocumentService:
+    return KbDocumentService(repo=DocumentRepository(session))
 
 
-@router.post("")
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def upload_document(
     uploaded_by: str = Form(...),
     file: UploadFile = File(...),
@@ -34,4 +34,3 @@ async def list_documents(session: AsyncSession = Depends(get_session)) -> dict:
 @router.delete("/{doc_id:path}")
 async def delete_document(doc_id: str, session: AsyncSession = Depends(get_session)) -> dict:
     return await _service(session).delete(doc_id)
-

@@ -19,6 +19,15 @@ async def ensure_document_tables() -> None:
             text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT")
         )
         await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_pending_storage_key TEXT")
+        )
+        await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_upload_status TEXT DEFAULT 'ready'")
+        )
+        await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_error_message TEXT")
+        )
+        await conn.execute(
             text(
                 """
                 CREATE TABLE IF NOT EXISTS esim_products (
