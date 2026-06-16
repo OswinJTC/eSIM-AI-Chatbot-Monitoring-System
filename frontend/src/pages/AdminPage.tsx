@@ -119,10 +119,10 @@ export function AdminPage() {
         <div className="upload-panel">
           <div>
             <div className="upload-title">Upload source document</div>
-            <div className="upload-copy">PDF, Markdown, or text. Ready files become searchable RAG context for the chatbot.</div>
+            <div className="upload-copy">PDF, Markdown, or text. Queued files become searchable RAG context after indexing.</div>
           </div>
           <label className={`upload-button ${uploading ? "is-disabled" : ""}`}>
-            {uploading ? "Indexing..." : "Choose file"}
+            {uploading ? "Queueing..." : "Choose file"}
             <input
               ref={fileRef}
               type="file"
@@ -223,5 +223,6 @@ function DocStatus({ status }: { status: Doc["status"] }) {
   if (status === "ready") return <Pill tone="ok">ready</Pill>;
   if (status === "failed") return <Pill tone="err">failed</Pill>;
   if (status === "processing") return <Pill tone="warn">processing</Pill>;
+  if (status === "uploaded") return <Pill tone="neutral">queued</Pill>;
   return <Pill tone="neutral">{status}</Pill>;
 }

@@ -95,6 +95,8 @@ export type Me = {
   name: string;
   role: string;
   avatar_url: string | null;
+  avatar_upload_status?: "ready" | "queued" | "processing" | "failed";
+  avatar_error_message?: string | null;
   created_at: string;
 };
 export type LoginResp = { access_token: string; user_id: string; role: string };

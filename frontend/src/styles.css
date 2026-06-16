@@ -2094,6 +2094,13 @@ table.compact td {
   font-size: 15px;
 }
 
+.profile-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .profile-card label {
   display: grid;
   gap: 8px;
@@ -2146,6 +2153,47 @@ table.compact td {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.form-error {
+  margin: 0;
+  color: #be123c;
+  font-size: 12px;
+}
+
+.avatar-job {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.avatar-job-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.15);
+}
+
+.avatar-job b,
+.avatar-job span {
+  display: block;
+}
+
+.avatar-job b {
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+
+.avatar-job span {
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .msg {

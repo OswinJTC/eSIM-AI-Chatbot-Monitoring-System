@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Me, updatePassword, updateProfile, uploadAvatar } from "../api/client";
+import { useEffect, useState } from "react";
+import { getMe, Me, updatePassword, updateProfile, uploadAvatar } from "../api/client";
+import { Pill } from "../components/kairo";
 
 export function ProfilePage({
   user,
@@ -18,6 +19,24 @@ export function ProfilePage({
   const [email, setEmail] = useState(user?.email ?? "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const avatarStatus = user?.avatar_upload_status ?? "ready";
+  const avatarProcessing = avatarStatus === "queued" || avatarStatus === "processing";
+  const avatarTone =
+    avatarStatus === "failed" ? "err" :
+    avatarProcessing ? "warn" :
+    "ok";
+
+  useEffect(() => {
+    if (!avatarProcessing) return;
+    const id = window.setInterval(async () => {
+      try {
+        onUpdated(await getMe());
+      } catch {
+        // Auth refresh failures are handled globally by the API client.
+      }
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [avatarProcessing, onUpdated]);
 
   async function submitAvatar(e: React.FormEvent) {
     e.preventDefault();
@@ -106,7 +125,11 @@ export function ProfilePage({
       </section>
 
       {err && <div className="error profile-message">{err}</div>}
-      {saved && <div className="success profile-message">Account updated</div>}
+      {saved && (
+        <div className="success profile-message">
+          {avatarProcessing ? "Avatar queued for processing" : "Account updated"}
+        </div>
+      )}
 
       <div className="profile-grid">
         <form className="profile-card" onSubmit={submitProfile}>
@@ -145,7 +168,10 @@ export function ProfilePage({
         </form>
 
         <form className="profile-card" onSubmit={submitAvatar}>
-          <h2>Avatar</h2>
+          <div className="profile-card-head">
+            <h2>Avatar</h2>
+            <Pill tone={avatarTone}>{avatarStatus}</Pill>
+          </div>
           <label>
             Avatar image
             <input
@@ -155,9 +181,23 @@ export function ProfilePage({
             />
           </label>
           <button className="btn primary" disabled={!file || avatarBusy}>
-            {avatarBusy ? "Uploading..." : "Upload avatar"}
+            {avatarBusy ? "Queueing..." : "Upload avatar"}
           </button>
-          <p className="form-hint">JPEG, PNG, or WebP. Max 2MB.</p>
+          <p className="form-hint">
+            JPEG, PNG, or WebP. Max 2MB. Uploaded images are normalized in the background.
+          </p>
+          {avatarProcessing && (
+            <div className="avatar-job">
+              <span className="avatar-job-dot" />
+              <div>
+                <b>{avatarStatus === "queued" ? "Queued for worker" : "Worker processing"}</b>
+                <span>Validation, resize, WebP compression, and profile update run asynchronously.</span>
+              </div>
+            </div>
+          )}
+          {avatarStatus === "failed" && user.avatar_error_message && (
+            <p className="form-error">{user.avatar_error_message}</p>
+          )}
         </form>
 
         <form className="profile-card" onSubmit={submitPassword}>
