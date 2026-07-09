@@ -121,6 +121,21 @@ services:
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
 
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+    depends_on:
+      clickhouse: { condition: service_started }
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./backend/infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./backend/infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
   # ---------- Application services ----------
   api-gateway:
     build: ./backend/microservices/api-gateway
@@ -237,3 +252,4 @@ volumes:
   clickhouse_data:
   minio_data:
   frontend_node_modules:
+  grafana_data:

@@ -37,6 +37,9 @@ data/uploads/
 *.tar
 *.tar.gz
 
+# Local knowledge-base test documents
+*.pdf
+
 # Test
 coverage/
 .coverage
