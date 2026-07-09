@@ -9,13 +9,18 @@ class Settings(BaseSettings):
     # Chat LLM. Groq exposes an OpenAI-compatible chat API.
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_api_key: str = ""
-    llm_model: str = "llama-3.1-8b-instant"
+    llm_model: str = "openai/gpt-oss-20b"
 
     # Embeddings. Voyage AI is the cloud embedding provider for this project.
     embedding_model: str = "voyage-3.5-lite"
     embedding_output_dimension: Optional[int] = None
     voyage_base_url: str = "https://api.voyageai.com/v1"
     voyage_api_key: Optional[str] = None
+    # Cap concurrent Voyage calls and retry on 429/5xx so that bulk ingestion
+    # (e.g. uploading many KB files at once) does not trip provider rate limits.
+    embedding_max_concurrency: int = 2
+    embedding_max_retries: int = 5
+    embedding_retry_base_delay: float = 1.0
 
     # Qdrant Cloud
     qdrant_url: str = ""
@@ -29,6 +34,8 @@ class Settings(BaseSettings):
 
     # Internal services
     tool_service_grpc_target: str = "tool-service:50051"
+    gmail_mcp_enabled: bool = True
+    gmail_mcp_url: str = "http://gmail-mcp-server:8010/mcp/"
 
     # Postgres (read-only user metadata for analytics UI)
     database_url: str = "postgresql+asyncpg://esim:esim_dev_pw@postgres:5432/esim"

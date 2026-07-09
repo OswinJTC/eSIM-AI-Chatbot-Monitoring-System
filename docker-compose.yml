@@ -175,9 +175,21 @@ services:
     depends_on:
       kafka-init: { condition: service_completed_successfully }
       tool-service: { condition: service_started }
+      gmail-mcp-server: { condition: service_started }
     volumes:
       - ./backend/microservices/ai-orchestrator/app:/app/app
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+
+  gmail-mcp-server:
+    build: ./backend/microservices/gmail-mcp-server
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Taipei}
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./backend/microservices/gmail-mcp-server/app:/app/app
+    command: ["uvicorn", "app.server:app", "--host", "0.0.0.0", "--port", "8010", "--reload"]
 
   tool-service:
     build: ./backend/microservices/tool-service

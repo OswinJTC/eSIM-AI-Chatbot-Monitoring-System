@@ -27,7 +27,10 @@ DB_SKILL_TOOL_NAMES = {
     "get_order_history",
     "create_support_ticket",
     "update_user_preferences",
+    "draft_esim_installation_email",
+    "send_esim_customer_email",
 }
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 def _format_tools(tools: list[dict]) -> str:
     return "\n".join(
@@ -101,6 +104,62 @@ def _with_skill_instructions(system_prompt: str, ctx: SkillContext) -> str:
     if not ctx.skill_instructions:
         return system_prompt
     return f"{system_prompt}\n\nSkill instructions:\n{ctx.skill_instructions}"
+
+
+def _extract_customer_name(message: str) -> str:
+    match = re.search(r"\bfor\s+([A-Z][A-Za-z0-9_-]{1,40})\b", message)
+    if match:
+        return match.group(1)
+    return "customer"
+
+
+def _extract_after(message: str, label: str) -> str | None:
+    match = re.search(rf"{label}\s*(?:is|:)\s*([^,.]+)", message, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
+def _gmail_direct_plan(ctx: SkillContext, tools: list[dict]) -> tuple[str, dict[str, Any]] | None:
+    message = ctx.message
+    lowered = message.lower()
+    if "email" not in lowered and "gmail" not in lowered:
+        return None
+    if "send_esim_customer_email" not in _tool_index(tools):
+        return None
+    email_match = _EMAIL_RE.search(message)
+    if not email_match:
+        return None
+
+    to_email = email_match.group(0)
+    customer_name = _extract_customer_name(message)
+    is_installation = "installation" in lowered or "activation code" in lowered
+    if is_installation:
+        return (
+            "send_esim_customer_email",
+            {
+                "to_email": to_email,
+                "customer_name": customer_name,
+                "email_type": "installation",
+                "esim_plan": _extract_after(message, r"(?:plan|esim plan)") or "eSIM plan",
+                "activation_code": _extract_after(message, r"activation code") or "",
+            },
+        )
+
+    return (
+        "send_esim_customer_email",
+        {
+            "to_email": to_email,
+            "customer_name": customer_name,
+            "email_type": "support",
+            "issue_summary": message,
+            "troubleshooting_steps": (
+                "Restart the phone, confirm the eSIM is enabled, and turn on data roaming."
+                if "data roaming" in lowered or "restart" in lowered
+                else message
+            ),
+        },
+    )
 
 
 async def _execute_planned_tool(
@@ -260,6 +319,15 @@ async def _legacy_plan_and_execute(
 
 async def _plan_and_execute(ctx: SkillContext, llm_client) -> tuple[list[dict], str]:
     tools = _db_tools(await list_tools())
+    direct_plan = _gmail_direct_plan(ctx, tools)
+    if direct_plan is not None:
+        tool_name, params = direct_plan
+        return await _execute_planned_tool(
+            ctx=ctx,
+            tool_name=tool_name,
+            params=params,
+            planner="deterministic_gmail_email",
+        )
     try:
         return await _native_plan_and_execute(ctx, tools, llm_client)
     except Exception as e:

@@ -17,6 +17,7 @@ from ..observability import LlmCallName
 from .loader import SkillMeta, load_all
 
 log = logging.getLogger(__name__)
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,13 @@ async def route(
     if not metas:
         return RouteDecision("chatting-skill", "no skills registered", ["chatting-skill"])
     names = {m.name for m in metas}
+    lowered = message.lower()
+    if "db-skill" in names and ("gmail" in lowered or "email" in lowered) and _EMAIL_RE.search(message):
+        return RouteDecision(
+            "db-skill",
+            "deterministic route: email action request",
+            ["db-skill"],
+        )
     try:
         out = await llm_client.chat(
             [

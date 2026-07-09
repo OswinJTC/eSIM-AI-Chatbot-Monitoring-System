@@ -36,14 +36,26 @@ export function AdminPage() {
   }, []);
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setUploading(true);
     setErr(null);
     try {
-      await adminUploadDoc(file);
+      const results = await Promise.allSettled(
+        files.map((file) => adminUploadDoc(file)),
+      );
       if (fileRef.current) fileRef.current.value = "";
       await refresh();
+      const failures = results.filter(
+        (r): r is PromiseRejectedResult => r.status === "rejected",
+      );
+      if (failures.length > 0) {
+        setErr(
+          `${failures.length} of ${files.length} uploads failed: ${failures
+            .map((f) => String(f.reason))
+            .join("; ")}`,
+        );
+      }
     } catch (e) {
       setErr(String(e));
     } finally {
@@ -118,15 +130,16 @@ export function AdminPage() {
       >
         <div className="upload-panel">
           <div>
-            <div className="upload-title">Upload source document</div>
-            <div className="upload-copy">PDF, Markdown, or text. Queued files become searchable RAG context after indexing.</div>
+            <div className="upload-title">Upload source documents</div>
+            <div className="upload-copy">PDF, Markdown, or text. Select one or more files. Queued files become searchable RAG context after indexing.</div>
           </div>
           <label className={`upload-button ${uploading ? "is-disabled" : ""}`}>
-            {uploading ? "Queueing..." : "Choose file"}
+            {uploading ? "Queueing..." : "Choose files"}
             <input
               ref={fileRef}
               type="file"
               accept=".pdf,.md,.txt"
+              multiple
               disabled={uploading}
               onChange={onUpload}
             />

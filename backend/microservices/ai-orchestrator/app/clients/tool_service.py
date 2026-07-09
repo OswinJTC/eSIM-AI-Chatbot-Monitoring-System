@@ -12,6 +12,7 @@ import grpc
 
 from app.grpc import tool_service_pb2, tool_service_pb2_grpc
 from ..config import settings
+from .gmail_mcp import execute_gmail_mcp_tool, is_gmail_mcp_tool, list_gmail_mcp_tools
 
 
 async def list_tools() -> list[dict]:
@@ -21,10 +22,14 @@ async def list_tools() -> list[dict]:
             tool_service_pb2.ListToolsRequest(),
             timeout=5.0,
         )
-    return [json.loads(row) for row in response.tools_json]
+    internal_tools = [json.loads(row) for row in response.tools_json]
+    return internal_tools + await list_gmail_mcp_tools()
 
 
 async def execute_tool(name: str, params: dict[str, Any], caller_role: str = "user") -> dict:
+    if is_gmail_mcp_tool(name):
+        return await execute_gmail_mcp_tool(name, params)
+
     async with grpc.aio.insecure_channel(settings.tool_service_grpc_target) as channel:
         stub = tool_service_pb2_grpc.ToolServiceStub(channel)
         response = await stub.ExecuteTool(
